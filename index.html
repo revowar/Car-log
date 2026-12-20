@@ -505,7 +505,7 @@
             <span class="ctlwrap"><input id="fUnitPrice" class="ctl ctl--unit-l" inputmode="numeric" placeholder="0" autocomplete="off"><span class="ctlunit">원/L</span></span>
           </label>
         </div>
-        <p class="hint">금액·주유량·단가 중 두 개를 입력하면 나머지가 자동으로 계산돼요.</p>
+        <p class="hint">금액·리터당 단가를 입력하면 주유량(L)이, 금액·주유량을 입력하면 단가가 자동 계산돼요.</p>
         <label class="field">
           <span class="field__label">누적 주행거리</span>
           <span class="ctlwrap"><input id="fFuelOdo" class="ctl ctl--unit" inputmode="numeric" placeholder="예: 35,200" autocomplete="off"><span class="ctlunit">km</span></span>
@@ -800,7 +800,7 @@
     ym: { y: new Date().getFullYear(), m: new Date().getMonth() },
     filter: '전체'
   };
-  var form = { mode:'add', entryId:null, cat:'주유', presets:[], customOn:false, nextKmDirty:false, nextMonthsDirty:false };
+  var form = { mode:'add', entryId:null, cat:'주유', presets:[], customOn:false, nextKmDirty:false, nextMonthsDirty:false, fuelAuto:null };
   var vSheet = { id: null };
   var toastTimer = null;
 
@@ -1662,6 +1662,7 @@
     if (form.cat === '주유' && cat !== '주유') $('#fAmount').value = $('#fFuelAmount').value;
     if (form.cat !== '주유' && cat === '주유') $('#fFuelAmount').value = $('#fAmount').value;
     form.cat = cat;
+    form.fuelAuto = null;
     if (cat === '정비·소모품') {
       if (!$('#fCustomTitle').value.trim()) $('#fCustomTitle').value = PRESETS[0].name;
       var st = readMaintTitle();
@@ -1706,6 +1707,7 @@
     });
     form.nextKmDirty = false;
     form.nextMonthsDirty = false;
+    form.fuelAuto = null;
     $('#fFullTank').checked = true;
     $('#entryError').hidden = true;
     $('#entryConfirm').hidden = true;
@@ -1791,15 +1793,32 @@
     var a = parseNum($('#fFuelAmount').value);
     var l = parseNum($('#fLiters').value);
     var u = parseNum($('#fUnitPrice').value);
+    /* 사용자가 자동 계산된 칸을 직접 고치면 자동 계산 연결을 해제한다 */
+    if (form.fuelAuto === which) form.fuelAuto = null;
     if (which === 'amount') {
-      if (a != null && l != null && l > 0) $('#fUnitPrice').value = String(Math.round(a / l));
-      else if (a != null && u != null && u > 0) $('#fLiters').value = String(round2(a / u));
-    } else if (which === 'liters') {
-      if (l != null && l > 0 && a != null) $('#fUnitPrice').value = String(Math.round(a / l));
-      else if (l != null && l > 0 && u != null) $('#fFuelAmount').value = String(Math.round(l * u));
+      if (form.fuelAuto === 'liters' || (l == null && u != null && u > 0)) {
+        $('#fLiters').value = (a != null && a > 0 && u != null && u > 0) ? String(round2(a / u)) : '';
+        form.fuelAuto = 'liters';
+      } else if (form.fuelAuto === 'unit' || (u == null && l != null && l > 0)) {
+        $('#fUnitPrice').value = (a != null && a > 0 && l != null && l > 0) ? String(Math.round(a / l)) : '';
+        form.fuelAuto = 'unit';
+      }
     } else if (which === 'unit') {
-      if (u != null && u > 0 && l != null && l > 0) $('#fFuelAmount').value = String(Math.round(l * u));
-      else if (u != null && u > 0 && a != null) $('#fLiters').value = String(round2(a / u));
+      if (form.fuelAuto === 'liters' || (l == null && a != null)) {
+        $('#fLiters').value = (a != null && a > 0 && u != null && u > 0) ? String(round2(a / u)) : '';
+        form.fuelAuto = 'liters';
+      } else if (form.fuelAuto === 'amount' || (a == null && l != null && l > 0)) {
+        $('#fFuelAmount').value = (l != null && l > 0 && u != null && u > 0) ? String(Math.round(l * u)) : '';
+        form.fuelAuto = 'amount';
+      }
+    } else if (which === 'liters') {
+      if (form.fuelAuto === 'unit' || (u == null && a != null)) {
+        $('#fUnitPrice').value = (a != null && a > 0 && l != null && l > 0) ? String(Math.round(a / l)) : '';
+        form.fuelAuto = 'unit';
+      } else if (form.fuelAuto === 'amount' || (a == null && u != null && u > 0)) {
+        $('#fFuelAmount').value = (l != null && l > 0 && u != null && u > 0) ? String(Math.round(l * u)) : '';
+        form.fuelAuto = 'amount';
+      }
     }
     updateFuelPreview();
   }
