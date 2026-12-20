@@ -1,5 +1,5 @@
 /* 나만의 차계부 - Service Worker (offline caching) */
-const CACHE = 'carlog-v2';
+const CACHE = 'carlog-v3';
 const ASSETS = [
   './',
   './index.html',

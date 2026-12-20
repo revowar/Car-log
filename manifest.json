@@ -1,6 +1,6 @@
 {
-  "name": "나만의 차계부",
-  "short_name": "차계부",
+  "name": "윤봄패밀리카 차계부",
+  "short_name": "윤봄패밀리카",
   "start_url": "/Car-log/",
   "scope": "/Car-log/",
   "display": "standalone",
