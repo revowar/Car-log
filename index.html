@@ -523,12 +523,12 @@
       <!-- 정비·소모품 -->
       <div class="fields" id="maintFields" hidden>
         <div class="fgroup">
-          <span class="field__label">항목</span>
+          <span class="field__label">항목<span class="field__hint">중복 선택 가능</span></span>
           <div class="chips" id="fPresets" role="group" aria-label="정비 항목"></div>
         </div>
-        <label class="field" id="customTitleField" hidden>
-          <span class="field__label">항목명</span>
-          <input id="fCustomTitle" class="ctl" placeholder="예: 요소수, 와이퍼" autocomplete="off">
+        <label class="field" id="customTitleField">
+          <span class="field__label">항목명<span class="field__hint">선택한 칩이 자동으로 합쳐져요 · 직접 입력도 가능</span></span>
+          <input id="fCustomTitle" class="ctl" placeholder="예: 엔진오일 · 에어클리너, 요소수" autocomplete="off">
         </label>
         <label class="field">
           <span class="field__label">누적 주행거리</span>
@@ -800,7 +800,7 @@
     ym: { y: new Date().getFullYear(), m: new Date().getMonth() },
     filter: '전체'
   };
-  var form = { mode:'add', entryId:null, cat:'주유', preset:null };
+  var form = { mode:'add', entryId:null, cat:'주유', presets:[], customOn:false, nextKmDirty:false, nextMonthsDirty:false };
   var vSheet = { id: null };
   var toastTimer = null;
 
@@ -1582,23 +1582,66 @@
       return '<button type="button" class="chip' + (on ? ' is-on' : '') + '" data-cat="' + esc(c) + '" aria-pressed="' + on + '">' + esc(c) + '</button>';
     }).join('');
   }
-  function renderPresetChips(){
-    var names = PRESETS.map(function(p){ return p.name; }).concat([CUSTOM_PRESET]);
-    $('#fPresets').innerHTML = names.map(function(n){
-      var on = n === form.preset;
-      return '<button type="button" class="chip' + (on ? ' is-on' : '') + '" data-preset="' + esc(n) + '" aria-pressed="' + on + '">' + esc(n) + '</button>';
-    }).join('');
+  /* 항목명 텍스트와 선택된 항목 칩을 주고받는다: '엔진오일 · 엔진오일 필터 · 에어클리너' */
+  var TITLE_SEP_RE = /\s*·\s*/;
+  function presetByName(name){
+    var n = norm(name);
+    if (!n) return null;
+    for (var i = 0; i < PRESETS.length; i++) if (norm(PRESETS[i].name) === n) return PRESETS[i].name;
+    return null;
   }
-  function applyPresetDefaults(name){
-    var p = null;
-    PRESETS.forEach(function(x){ if (x.name === name) p = x; });
-    if (!p) {
-      $('#fNextKm').value = '';
-      $('#fNextMonths').value = '';
-      return;
-    }
-    $('#fNextKm').value = p.km ? String(p.km) : '';
-    $('#fNextMonths').value = p.months ? String(p.months) : '';
+  function presetIndex(name){
+    for (var i = 0; i < PRESETS.length; i++) if (PRESETS[i].name === name) return i;
+    return 999;
+  }
+  function parseMaintTitle(title){
+    var raw = String(title == null ? '' : title).trim();
+    var tokens = raw ? raw.split(TITLE_SEP_RE).map(function(t){ return t.trim(); }).filter(Boolean) : [];
+    var presets = [], custom = [];
+    tokens.forEach(function(t){
+      var hit = presetByName(t);
+      if (hit) { if (presets.indexOf(hit) < 0) presets.push(hit); }
+      else if (custom.indexOf(t) < 0) custom.push(t);
+    });
+    presets.sort(function(a, b){ return presetIndex(a) - presetIndex(b); });
+    return { presets: presets, custom: custom };
+  }
+  function composeMaintTitle(presets, custom){
+    var out = [];
+    PRESETS.forEach(function(p){ if (presets.indexOf(p.name) >= 0) out.push(p.name); });
+    (custom || []).forEach(function(t){ if (t && out.indexOf(t) < 0) out.push(t); });
+    return out.join(' · ');
+  }
+  function readMaintTitle(){
+    var st = parseMaintTitle($('#fCustomTitle').value);
+    form.presets = st.presets;
+    return st;
+  }
+  function selectedPresetCycle(){
+    var km = null, months = null;
+    form.presets.forEach(function(n){
+      PRESETS.forEach(function(p){
+        if (p.name !== n) return;
+        if (p.km > 0 && (km == null || p.km < km)) km = p.km;
+        if (p.months > 0 && (months == null || p.months < months)) months = p.months;
+      });
+    });
+    return { km: km, months: months };
+  }
+  function renderPresetChips(){
+    var html = PRESETS.map(function(p){
+      var on = form.presets.indexOf(p.name) >= 0;
+      return '<button type="button" class="chip' + (on ? ' is-on' : '') + '" data-preset="' + esc(p.name) + '" aria-pressed="' + on + '">' + esc(p.name) + '</button>';
+    }).join('');
+    var cOn = !!form.customOn;
+    html += '<button type="button" class="chip' + (cOn ? ' is-on' : '') + '" data-preset="' + esc(CUSTOM_PRESET) + '" aria-pressed="' + cOn + '">' + esc(CUSTOM_PRESET) + '</button>';
+    $('#fPresets').innerHTML = html;
+  }
+  /* 선택된 칩 중 가장 짧은 주기를 다음 예정 거리 기본값으로 채운다 (직접 수정한 값은 유지) */
+  function applyPresetDefaults(){
+    var d = selectedPresetCycle();
+    if (!form.nextKmDirty) $('#fNextKm').value = d.km ? String(d.km) : '';
+    if (!form.nextMonthsDirty) $('#fNextMonths').value = d.months ? String(d.months) : '';
   }
   function updatePlaceholders(vid){
     var cur = currentOdo(vid);
@@ -1612,7 +1655,6 @@
     $('#maintFields').hidden = c !== '정비·소모품';
     $('#otherFields').hidden = !(c === '세금·보험' || c === '통행·주차·세차' || c === '기타');
     $('#amountField').hidden = c === '주유';
-    $('#customTitleField').hidden = !(c === '정비·소모품' && form.preset === CUSTOM_PRESET);
     $('#fTitle').placeholder = TITLE_PH[c] || '항목명';
   }
   function setCat(cat){
@@ -1621,13 +1663,14 @@
     if (form.cat !== '주유' && cat === '주유') $('#fFuelAmount').value = $('#fAmount').value;
     form.cat = cat;
     if (cat === '정비·소모품') {
-      var valid = false;
-      PRESETS.forEach(function(p){ if (p.name === form.preset) valid = true; });
-      if (!valid && form.preset !== CUSTOM_PRESET) {
-        form.preset = PRESETS[0].name;
-        applyPresetDefaults(form.preset);
-      }
+      if (!$('#fCustomTitle').value.trim()) $('#fCustomTitle').value = PRESETS[0].name;
+      var st = readMaintTitle();
+      form.customOn = st.custom.length > 0;
       renderPresetChips();
+      applyPresetDefaults();
+    } else {
+      form.presets = [];
+      form.customOn = false;
     }
     renderCatChips();
     showCatFields();
@@ -1661,6 +1704,8 @@
     ['fFuelAmount', 'fLiters', 'fUnitPrice', 'fFuelOdo', 'fAmount', 'fMemo', 'fCustomTitle', 'fMaintOdo', 'fNextKm', 'fNextMonths', 'fTitle'].forEach(function(id){
       $('#' + id).value = '';
     });
+    form.nextKmDirty = false;
+    form.nextMonthsDirty = false;
     $('#fFullTank').checked = true;
     $('#entryError').hidden = true;
     $('#entryConfirm').hidden = true;
@@ -1673,18 +1718,19 @@
 
     if (form.cat === '정비·소모품') {
       if (entry) {
-        var exact = null;
-        PRESETS.forEach(function(p){ if (norm(p.name) === norm(entry.title)) exact = p.name; });
-        form.preset = exact || CUSTOM_PRESET;
-      } else if (opts.preset) {
-        form.preset = opts.preset;
+        $('#fCustomTitle').value = entry.title || '';
+      } else if (opts.preset && presetByName(opts.preset)) {
+        $('#fCustomTitle').value = presetByName(opts.preset);
       } else {
-        form.preset = PRESETS[0].name;
+        $('#fCustomTitle').value = PRESETS[0].name;
       }
+      var mst = readMaintTitle();
+      form.customOn = mst.custom.length > 0;
       renderPresetChips();
-      if (!entry) applyPresetDefaults(form.preset);
+      if (!entry) applyPresetDefaults();
     } else {
-      form.preset = null;
+      form.presets = [];
+      form.customOn = false;
     }
 
     if (entry) {
@@ -1695,12 +1741,14 @@
         setVal('#fFuelOdo', entry.odo);
         $('#fFullTank').checked = entry.fullTank !== false;
       } else if (form.cat === '정비·소모품') {
-        if (form.preset === CUSTOM_PRESET) $('#fCustomTitle').value = entry.title || '';
         setVal('#fMaintOdo', entry.odo);
-        if (entry.nextOdo != null && entry.odo != null) setVal('#fNextKm', Math.round(Number(entry.nextOdo) - Number(entry.odo)));
+        if (entry.nextOdo != null && entry.odo != null) {
+          setVal('#fNextKm', Math.round(Number(entry.nextOdo) - Number(entry.odo)));
+          form.nextKmDirty = true;
+        }
         if (entry.nextDate && entry.date) {
           var mo = monthsBetween(entry.date, entry.nextDate);
-          if (mo) setVal('#fNextMonths', mo);
+          if (mo) { setVal('#fNextMonths', mo); form.nextMonthsDirty = true; }
         }
         setVal('#fAmount', entry.amount);
       } else {
@@ -1812,7 +1860,8 @@
       base.odo = odo != null ? Math.round(odo) : null;
       base.fullTank = $('#fFullTank').checked;
     } else if (cat === '정비·소모품') {
-      var title = form.preset === CUSTOM_PRESET ? $('#fCustomTitle').value.trim() : (form.preset || '');
+      var mParsed = parseMaintTitle($('#fCustomTitle').value);
+      var title = composeMaintTitle(mParsed.presets, mParsed.custom);
       if (!title) return fail('정비 항목을 선택하거나 입력해 주세요.');
       var mAmount = parseNum($('#fAmount').value);
       if (mAmount == null || mAmount < 0) return fail('금액을 입력해 주세요.');
@@ -2007,14 +2056,39 @@
     $('#fPresets').addEventListener('click', function(e){
       var c = e.target.closest('.chip[data-preset]');
       if (!c) return;
-      form.preset = c.getAttribute('data-preset');
-      renderPresetChips();
-      $('#customTitleField').hidden = form.preset !== CUSTOM_PRESET;
-      applyPresetDefaults(form.preset);
-      if (form.preset === CUSTOM_PRESET) {
-        $('#fCustomTitle').value = '';
-        $('#fCustomTitle').focus();
+      var name = c.getAttribute('data-preset');
+      var st = readMaintTitle();
+      var presets = st.presets.slice();
+      var custom = st.custom.slice();
+      var input = $('#fCustomTitle');
+      if (name === CUSTOM_PRESET) {
+        if (form.customOn || custom.length) {
+          form.customOn = false;
+          input.value = composeMaintTitle(presets, []);
+        } else {
+          form.customOn = true;
+          var base = input.value.replace(/\s*·\s*$/, '').trim();
+          input.value = base ? base + ' · ' : '';
+          input.focus();
+          try { input.setSelectionRange(input.value.length, input.value.length); } catch (err) {}
+        }
+      } else {
+        var idx = presets.indexOf(name);
+        if (idx >= 0) presets.splice(idx, 1);
+        else presets.push(name);
+        input.value = composeMaintTitle(presets, custom);
+        form.customOn = custom.length > 0;
       }
+      readMaintTitle();
+      renderPresetChips();
+      applyPresetDefaults();
+      updateMaintPreview();
+    });
+    $('#fCustomTitle').addEventListener('input', function(){
+      var st = readMaintTitle();
+      form.customOn = st.custom.length > 0;
+      renderPresetChips();
+      applyPresetDefaults();
       updateMaintPreview();
     });
     $('#fFuelAmount').addEventListener('input', function(){ onFuelInput('amount'); });
@@ -2023,8 +2097,8 @@
     $('#fFuelOdo').addEventListener('input', updateFuelPreview);
     $('#fFullTank').addEventListener('change', updateFuelPreview);
     $('#fMaintOdo').addEventListener('input', updateMaintPreview);
-    $('#fNextKm').addEventListener('input', updateMaintPreview);
-    $('#fNextMonths').addEventListener('input', updateMaintPreview);
+    $('#fNextKm').addEventListener('input', function(){ form.nextKmDirty = true; updateMaintPreview(); });
+    $('#fNextMonths').addEventListener('input', function(){ form.nextMonthsDirty = true; updateMaintPreview(); });
     $('#fDate').addEventListener('change', function(){ updateMaintPreview(); });
     $('#fVehicle').addEventListener('change', function(){
       updatePlaceholders($('#fVehicle').value);
