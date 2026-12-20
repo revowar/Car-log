@@ -332,6 +332,20 @@
   .sheet .chip{background:var(--fill)}
   .sheet .chip.is-on{background:var(--key);color:var(--on-key)}
 
+  /* ---------- vehicle selector buttons (entry sheet) ---------- */
+  .vsel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0}
+  .vsel__btn{
+    display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;
+    min-height:56px;padding:9px 14px;border-radius:var(--r-in);min-width:0;
+    background:var(--fill);color:var(--text);text-align:left;
+    transition:transform .12s ease-out, background .15s ease-out, color .15s ease-out;
+  }
+  .vsel__btn:active{transform:scale(.97)}
+  .vsel__btn.is-active{background:var(--key);color:var(--on-key)}
+  .vsel__name{font-size:15px;font-weight:700;line-height:1.3;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .vsel__plate{font-size:12.5px;font-weight:500;line-height:1.3;color:var(--quiet);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .vsel__btn.is-active .vsel__plate{color:inherit;opacity:.74}
+
   .preview{background:var(--fill);border-radius:var(--r-in);padding:11px 13px;font-size:13px;line-height:1.5;color:var(--quiet)}
   .preview strong{color:var(--text);font-weight:700}
 
@@ -476,13 +490,11 @@
         <div class="chips" id="fCats" role="group" aria-label="카테고리"></div>
       </div>
 
-      <label class="field">
-        <span class="field__label">차량</span>
-        <span class="ctlwrap">
-          <select id="fVehicle" class="ctl"></select>
-          <svg class="glyph ctlchev" aria-hidden="true"><use href="#glyph-chevron-down"></use></svg>
-        </span>
-      </label>
+      <div class="fgroup">
+        <span class="field__label" id="fVehicleLabel">차량</span>
+        <div class="vsel" id="fVehicleBtns" role="group" aria-labelledby="fVehicleLabel"></div>
+        <select id="fVehicle" hidden></select>
+      </div>
 
       <label class="field">
         <span class="field__label">날짜</span>
@@ -1649,6 +1661,18 @@
     $('#fFuelOdo').placeholder = ph;
     $('#fMaintOdo').placeholder = ph;
   }
+  function renderVehicleButtons(){
+    var cur = $('#fVehicle').value;
+    $('#fVehicleBtns').innerHTML = state.vehicles.map(function(v){
+      var on = v.id === cur;
+      var name = (v.name || '').trim() || '내 차';
+      var plate = (v.plate || '').trim();
+      return '<button type="button" class="vsel__btn' + (on ? ' is-active' : '') + '" data-vehicle="' + esc(v.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        '<span class="vsel__name">' + esc(name) + '</span>' +
+        (plate ? '<span class="vsel__plate">' + esc(plate) + '</span>' : '') +
+        '</button>';
+    }).join('');
+  }
   function showCatFields(){
     var c = form.cat;
     $('#fuelFields').hidden = c !== '주유';
@@ -1699,6 +1723,7 @@
     var vid = entry ? entry.vehicleId : (opts.vehicleId || (state.scope !== 'all' ? state.scope : state.vehicles[0].id));
     if (!vehicleById(vid)) vid = state.vehicles[0].id;
     sel.value = vid;
+    renderVehicleButtons();
 
     $('#fDate').value = entry ? (parseISO(entry.date) ? entry.date : todayISO()) : todayISO();
 
@@ -2072,6 +2097,15 @@
       var c = e.target.closest('.chip[data-cat]');
       if (c) setCat(c.getAttribute('data-cat'));
     });
+    $('#fVehicleBtns').addEventListener('click', function(e){
+      var b = e.target.closest('.vsel__btn[data-vehicle]');
+      if (!b) return;
+      var vid = b.getAttribute('data-vehicle');
+      var sel = $('#fVehicle');
+      if (sel.value === vid) return;
+      sel.value = vid;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     $('#fPresets').addEventListener('click', function(e){
       var c = e.target.closest('.chip[data-preset]');
       if (!c) return;
@@ -2120,8 +2154,10 @@
     $('#fNextMonths').addEventListener('input', function(){ form.nextMonthsDirty = true; updateMaintPreview(); });
     $('#fDate').addEventListener('change', function(){ updateMaintPreview(); });
     $('#fVehicle').addEventListener('change', function(){
+      renderVehicleButtons();
       updatePlaceholders($('#fVehicle').value);
       updateFuelPreview();
+      updateMaintPreview();
     });
     $('#entryDelToggle').addEventListener('click', function(){
       $('#entryConfirm').hidden = false;
