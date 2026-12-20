@@ -211,6 +211,7 @@
   .mrow__main{min-width:0;display:flex;flex-direction:column;gap:2px}
   .mrow__title{font-size:14.5px;font-weight:700;line-height:1.35}
   .mrow__sub{font-size:12px;color:var(--quiet);line-height:1.4}
+  .mrow__rec{font-weight:600}
   .mrow__end{display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}
   .mrow__due{font-size:12.5px;color:var(--quiet);white-space:nowrap;line-height:1.35}
   .mrow__due--main{color:var(--text);font-weight:600}
@@ -527,7 +528,7 @@
         </div>
         <label class="field" id="customTitleField" hidden>
           <span class="field__label">항목명</span>
-          <input id="fCustomTitle" class="ctl" placeholder="예: 브레이크 오일" autocomplete="off">
+          <input id="fCustomTitle" class="ctl" placeholder="예: 요소수, 와이퍼" autocomplete="off">
         </label>
         <label class="field">
           <span class="field__label">누적 주행거리</span>
@@ -656,24 +657,23 @@
   var CAT_VAR = { '주유':'--c-fuel', '정비·소모품':'--c-maint', '세금·보험':'--c-tax', '통행·주차·세차':'--c-toll', '기타':'--c-etc' };
   var TITLE_PH = { '세금·보험':'예: 자동차세, 자동차보험', '통행·주차·세차':'예: 하이패스, 주차, 세차', '기타':'예: 차량 용품' };
 
-  var PRESETS = [
-    { name:'엔진오일', km:10000, months:0 },
-    { name:'요소수', km:10000, months:0 },
-    { name:'에어컨 필터', km:10000, months:6 },
-    { name:'타이어 위치교환', km:10000, months:0 },
-    { name:'브레이크 패드', km:0, months:0 },
-    { name:'와이퍼', km:0, months:12 },
-    { name:'배터리', km:0, months:0 }
-  ];
-  var CUSTOM_PRESET = '직접입력';
-
+  /* 주요 점검항목 11종 — km는 권장 주기(다음 예정 계산용), rec는 카드에 보여 줄 권장 주기 문구, keys는 기존 정비 이력 자동 매칭 키워드 */
   var MAINT_ITEMS = [
-    { name:'엔진오일', km:10000, months:0 },
-    { name:'요소수', km:10000, months:0 },
-    { name:'에어컨 필터', km:10000, months:6 },
-    { name:'타이어 위치교환', km:10000, months:0 },
-    { name:'와이퍼', km:0, months:12 }
+    { name:'엔진오일', km:10000, months:0, rec:'10,000~12,000km 권장', keys:['엔진오일'] },
+    { name:'엔진오일 필터', km:10000, months:0, rec:'엔진오일 교환 시', keys:['엔진오일필터', '오일필터', '휠터'] },
+    { name:'에어클리너', km:40000, months:0, rec:'40,000km 기준 점검·교환', keys:['에어클리너', '에어크리너'] },
+    { name:'에어컨 필터', km:15000, months:0, rec:'15,000km', keys:['에어컨필터'] },
+    { name:'연료필터', km:60000, months:0, rec:'60,000km 기준', keys:['연료필터', '카트리지(디젤)'] },
+    { name:'브레이크액', km:50000, months:0, rec:'50,000km', keys:['브레이크액', '브레이크오일', '브레이크플루이드'] },
+    { name:'냉각수', km:200000, months:0, rec:'최초 200,000km 또는 10년', keys:['냉각수', '쿨란트'] },
+    { name:'미션오일', km:100000, months:0, rec:'일반 조건 무교환, 가혹 조건 100,000km', keys:['미션오일', '오토매틱오일'] },
+    { name:'타이어 위치교환', km:10000, months:0, rec:'10,000km', keys:['타이어위치교환', '타이어로테이션'] },
+    { name:'구동벨트', km:20000, months:0, rec:'최초 80,000km 점검, 이후 20,000km마다 점검', keys:['구동벨트'] },
+    { name:'배터리 교환', km:50000, months:0, rec:'3~4년 또는 50,000km 권장', keys:['배터리교환', '배터리'] }
   ];
+  /* 입력 모달의 빠른 선택 칩도 같은 11종을 쓴다 (뒤에 '직접입력'이 붙는다) */
+  var PRESETS = MAINT_ITEMS;
+  var CUSTOM_PRESET = '직접입력';
 
   var SEED = [
     { id:'carnival', name:'카니발 노블레스', plate:'169호5193', fuel:'디젤 2.2 9인승', vin:'KNANC81BBNS164810', memo:'2026-12-30 만기 인수 예정', odo:null },
@@ -1072,20 +1072,35 @@
     return { kind:'ok', kmpl: km / totalL, km: km, liters: round2(totalL), prevOdo: Number(prevFull.odo) };
   }
 
-  function latestMaintEntry(vid, itemName){
-    var target = norm(itemName);
+  function latestMaintEntry(vid, item){
+    var keys = (item && item.keys && item.keys.length) ? item.keys : [item && item.name];
     var best = null;
     state.entries.forEach(function(e){
       if (e.vehicleId !== vid || e.category !== '정비·소모품') return;
-      if (norm(e.title).indexOf(target) < 0) return;
+      var hay = norm(e.title) + ' ' + norm(e.memo);
+      var hit = false;
+      for (var i = 0; i < keys.length; i++) {
+        var k = norm(keys[i]);
+        if (k && hay.indexOf(k) >= 0) { hit = true; break; }
+      }
+      if (!hit) return;
       if (!best || (e.date || '') > (best.date || '') || ((e.date || '') === (best.date || '') && Number(e.odo || 0) >= Number(best.odo || 0))) best = e;
     });
     return best;
   }
   function maintInfo(vehicle, item){
-    var last = latestMaintEntry(vehicle.id, item.name);
+    var last = latestMaintEntry(vehicle.id, item);
     if (!last) return { last:null, nextOdo:null, nextDate:null, level:'none' };
-    var nextOdo = last.nextOdo != null ? Number(last.nextOdo) : (last.odo != null && item.km ? Number(last.odo) + item.km : null);
+    /* 기록의 nextOdo는 그 기록이 이 항목 자체일 때(title 일치) 또는 기록 주기가 항목 주기와 같을 때만 쓴다.
+       복합 정비 메모로 매칭된 항목은 항목 주기(entry.odo + item.km)로 다음 예정을 계산한다. */
+    var ownRecord = norm(last.title) === norm(item.name);
+    var sameStep = last.nextOdo != null && last.odo != null && !!item.km &&
+      Math.abs((Number(last.nextOdo) - Number(last.odo)) - Number(item.km)) < 1;
+    var nextOdo;
+    if (last.nextOdo != null && (ownRecord || sameStep)) nextOdo = Number(last.nextOdo);
+    else if (last.odo != null && item.km) nextOdo = Number(last.odo) + Number(item.km);
+    else if (last.nextOdo != null) nextOdo = Number(last.nextOdo);
+    else nextOdo = null;
     var nextDate = last.nextDate || (item.months ? addMonths(last.date, item.months) : null);
     var cur = currentOdo(vehicle.id);
     var over = false, soon = false;
@@ -1319,6 +1334,7 @@
       html += '<section class="mgroup">';
       html += '<div class="grouphead"><h2 class="groupname">' + esc(v.name || chipLabel(v)) + '</h2>' + (v.plate ? '<span class="groupplate">' + esc(v.plate) + '</span>' : '') + '</div>';
       html += '<div class="rows">';
+      html += '<div class="rows__head">주요 점검항목 · 교환 주기</div>';
       MAINT_ITEMS.forEach(function(item){ html += maintRowHTML(v, item); });
       html += '</div>';
       html += '<div class="rows"><div class="rows__head">세금·보험 일정</div>';
@@ -1330,13 +1346,10 @@
   }
   function maintRowHTML(v, item){
     var info = maintInfo(v, item);
-    var cycle = cycleLabel(item);
-    var sub;
-    if (info.last) {
-      sub = cycle + ' · 마지막 ' + fmtDot(info.last.date) + (info.last.odo != null ? ' (' + fmtKm(info.last.odo) + ')' : '');
-    } else {
-      sub = cycle + ' · 기록 없음';
-    }
+    var rec = item.rec || cycleLabel(item);
+    var sub = info.last
+      ? '마지막 ' + fmtDot(info.last.date) + (info.last.odo != null ? ' (' + fmtKm(info.last.odo) + ')' : '')
+      : '기록 없음';
     var due = '';
     if (info.nextOdo != null) due += '<span class="mrow__due">다음 ' + fmtKm(info.nextOdo) + '</span>';
     if (info.nextDate) due += '<span class="mrow__due' + (info.nextOdo != null ? ' mrow__due--sub' : '') + '">' + (info.nextOdo == null ? '다음 ' : '') + fmtDot(info.nextDate) + '</span>';
@@ -1344,7 +1357,9 @@
     if (info.level === 'over') tag = '<span class="tag tag--red">교체 시기</span>';
     else if (info.level === 'soon') tag = '<span class="tag tag--amber">곧 교체</span>';
     return '<button class="mrow" type="button" data-maint="' + esc(item.name) + '" data-vid="' + esc(v.id) + '">' +
-      '<span class="mrow__main"><span class="mrow__title">' + esc(item.name) + '</span><span class="mrow__sub">' + esc(sub) + '</span></span>' +
+      '<span class="mrow__main"><span class="mrow__title">' + esc(item.name) + '</span>' +
+      (rec ? '<span class="mrow__sub mrow__rec">' + esc(rec) + '</span>' : '') +
+      '<span class="mrow__sub">' + esc(sub) + '</span></span>' +
       '<span class="mrow__end">' + due + tag + '</span>' +
       '<svg class="glyph mrow__chev" aria-hidden="true"><use href="#glyph-chevron-right"></use></svg>' +
     '</button>';
